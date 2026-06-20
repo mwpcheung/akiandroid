@@ -1,0 +1,267 @@
+syntax = "proto3";
+package akiservice;
+
+option go_package = "github.com/mwpcheung/akiandroid;akiandroid";
+
+service AkiService {
+  rpc OpenSession(OpenSessionRequest) returns (Session);
+  rpc CloseSession(Session) returns (Empty);
+  rpc DeviceGuid(DeviceGuidRequest) returns (DeviceGuidReply); // compute real FairPlay guid on demand
+  rpc Ping(Session) returns (PingReply);
+  rpc Hubs(Empty) returns (HubsReply);
+
+  rpc Anisette(AnisetteRequest) returns (AnisetteReply);
+  rpc AnisetteProvisionStart(AnisetteProvisionStartRequest) returns (AnisetteProvisionStartReply);
+  rpc AnisetteProvisionEnd(AnisetteProvisionEndRequest) returns (AnisetteProvisionEndReply);
+  rpc AnisetteIsProvisioned(AnisetteRequest) returns (AnisetteStatusReply);
+  rpc AnisetteProvisionErase(AnisetteRequest) returns (AnisetteStatusReply);
+  rpc SetRoutingInfo(SetRoutingInfoRequest) returns (AnisetteProvisionEndReply);
+  rpc GetRoutingInfo(GetRoutingInfoRequest) returns (GetRoutingInfoReply);
+  rpc LoginCode(LoginCodeRequest) returns (LoginCodeReply);
+
+  rpc VAnisette(AnisetteRequest) returns (AnisetteReply);
+  rpc VAnisetteProvisionStart(AnisetteProvisionStartRequest) returns (AnisetteProvisionStartReply);
+  rpc VAnisetteProvisionEnd(AnisetteProvisionEndRequest) returns (AnisetteProvisionEndReply);
+  rpc CloseVAnisette(CtxHandle) returns (Empty);
+
+  // NOTE: the first SAPExchange (ctx=0) takes ~5-15s -- it triggers a one-time
+  // CoreFP init plus the heavy FairPlay SAP key exchange (emulated EC/RSA).
+  rpc SAPExchange(SAPExchangeRequest) returns (SAPExchangeReply);
+  rpc SAPSign(SAPSignRequest) returns (SAPSignReply);
+  rpc SAPPrimeSign(SAPSignRequest) returns (SAPSignReply);
+  rpc SAPVerify(SAPVerifyRequest) returns (SAPVerifyReply);
+  rpc SAPPrimeVerify(SAPVerifyRequest) returns (SAPVerifyReply);
+  rpc CloseSAPContext(CtxHandle) returns (Empty);
+
+
+  rpc SSVGetFairPlayContext(SSVGetContextRequest) returns (SSVGetContextReply);
+  rpc SSVSubscriptionBag(SSVSubBagRequest) returns (SSVSubBagReply);
+  rpc SSVDestroyFairPlayContext(SSVContextHandle) returns (Empty);
+  rpc KeyBagData(KeyBagDataRequest) returns (KeyBagDataReply);
+  rpc QuickSign(QuickSignRequest) returns (QuickSignReply);
+
+
+  //not supported
+  rpc RSASign(RSASignRequest) returns (RSASignReply);
+  rpc NACExchange1(NACExchange1Request) returns (NACExchange1Reply);
+  rpc NACExchange2(NACExchange2Request) returns (Empty);
+  rpc NACSign(NACSignRequest) returns (NACSignReply);
+  rpc CloseNACContext(CtxHandle) returns (Empty);
+}
+
+message CtxHandle {
+  string session = 1;
+  uint64 ctx = 2;
+}
+
+message Empty {}
+
+
+message Device {
+  string android_id = 1; // Settings.Secure ANDROID_ID (SSAID): ADI identity + DeviceGUID F4
+  string serial     = 2; // ro.serialno / ril.serialnumber: DeviceGUID F1 + DeviceID seed
+  bytes  adi        = 3; // adi.pb provisioned state (in: restore; out: after provisioning)
+  string guid       = 4; // FairPlay DeviceGUID; authoritative value is computed and returned by the server
+}
+
+message OpenSessionRequest {
+  Device device = 1;
+  bytes credentials = 2; // credentials from admin dashboard
+  // true  = compute the REAL FairPlay DeviceGUID at open (slow, ~seconds) and
+  //         return it in Session.guid.
+  // false = self-generated deterministic guid (fast). DeviceGuid RPC can compute
+  //         the real one on demand later.
+  bool compute_guid = 3;
+}
+
+message DeviceGuidRequest {
+  string session = 1;
+}
+message DeviceGuidReply {
+  string guid = 1; // real FairPlay DeviceGUID (F1.F2.F3.F4.F5.F6)
+}
+
+message HubProc {
+  uint32 id = 1;
+  string name = 2;
+}
+
+// One brought-up device session (andsim's "hub" = a live proc keyed by a session).
+message Hub {
+  string session     = 1; // session id
+  string sn          = 2; // serial (ro.serialno / ril.serialnumber)
+  string android_id  = 3; // SSAID
+  string guid        = 4; // DeviceGUID, empty until computed (DeviceGuid RPC / open flag)
+  int64  idle_seconds = 5;
+  bool   busy        = 6;
+  repeated HubProc procs = 7;
+}
+
+message HubsReply {
+  repeated Hub hubs = 1;
+}
+
+message Session {
+  string id   = 1;
+  string guid = 2; // DeviceGUID the server computed from android_id+serial (F1.F2.F3.F4.F5.F6)
+}
+
+message PingReply {
+  string instance_id = 1;
+  uint32 proc_count = 2;
+}
+
+message KeyBagDataRequest {
+  string session = 1;
+  int64 dsid = 2;
+  uint64 cval = 3;
+}
+
+message KeyBagDataReply {
+  bytes keybag = 1;
+}
+
+message QuickSignRequest {
+  string session = 1;
+  bytes input = 2; // SHA1(message)
+}
+message QuickSignReply {
+  bytes output = 1; // 16 bytes
+  int32 return_code = 2;
+}
+
+message RSASignRequest {
+  string session = 1;
+  bytes data = 2; // tosign data any blob
+}
+message RSASignReply {
+  bytes signature = 1;   // RSA signature
+  bytes certificate = 2; // signing certificate
+}
+
+message AnisetteRequest {
+  string session = 1;
+  int64 dsid = 2;
+}
+message AnisetteReply {
+  bytes mid = 1;
+  bytes otp = 2;
+  uint64 rinfo = 3;
+}
+message AnisetteProvisionStartRequest {
+  string session = 1;
+  int64 dsid = 2;
+  bytes spim = 3;
+}
+message AnisetteProvisionStartReply {
+  bytes cpim = 1;
+  uint64 prov_session = 2;
+}
+message AnisetteProvisionEndRequest {
+  string session = 1;
+  uint64 prov_session = 2;
+  bytes ptm = 3;
+  bytes tk = 4;
+}
+message AnisetteProvisionEndReply {
+  bytes adi = 1; // adi.pb content after provisioning, for client persistence
+}
+message SetRoutingInfoRequest {
+  string session = 1;
+  int64 dsid = 2;
+  uint64 rinfo = 3; // RINFO from provisioning network response, stored in akd (setIDMSRoutingInfo)
+}
+message GetRoutingInfoRequest {
+  string session = 1;
+  int64 dsid = 2;
+}
+message GetRoutingInfoReply {
+  uint64 rinfo = 1; // IDMS routing info for the given dsid in akd (getIDMSRoutingInfo)
+}
+message AnisetteStatusReply {
+  int32 result = 1;
+}
+
+message LoginCodeRequest {
+  string session = 1;
+  int64 dsid = 2; // machine's provisioned dsid, e.g., -2
+}
+message LoginCodeReply {
+  string code = 1; // secondary login code 6 digits
+}
+
+message SAPExchangeRequest {
+  string session = 1;
+  uint64 ctx = 4;
+  int32 version = 2;
+  bytes input = 3;
+}
+message SAPExchangeReply {
+  bytes output = 1;
+  int32 return_code = 2;
+  uint64 ctx = 3;
+}
+
+message SAPSignRequest {
+  string session = 1;
+  uint64 ctx = 3;
+  bytes data = 2;
+}
+message SAPSignReply {
+  bytes signature = 1;
+}
+
+message SAPVerifyRequest {
+  string session = 1;
+  uint64 ctx = 2;
+  bytes signature = 3;
+  bytes data = 4;
+}
+message SAPVerifyReply {
+  int32 return_code = 1;
+}
+
+message SSVGetContextRequest {
+  string session = 1;
+  string dir = 2;  // /fairplay
+  bytes udid = 3;   // guid F1.F2.F3.F4.F5.F6 , do not randomize guid
+}
+message SSVGetContextReply {
+  uint32 ctx_id = 1;
+}
+message SSVContextHandle {
+  string session = 1;
+  uint32 ctx_id = 2;
+}
+message SSVSubBagRequest {
+  string session = 1;
+  uint32 ctx_id = 2; // SSVGetFairPlayContext  context
+  int64 dsid = 3;
+  int32 transaction_type = 4;
+  bytes amdm = 5; // machineIDData = -1 AMD-M
+}
+message SSVSubBagReply {
+  bytes sbsync = 1;
+}
+
+message NACExchange1Request {
+  string session = 1;
+  bytes cert = 2;
+}
+message NACExchange1Reply {
+  bytes reqbuf = 1;
+  uint64 ctx = 2;
+}
+message NACExchange2Request {
+  string session = 1;
+  uint64 ctx = 3;
+  bytes session_data = 2;
+}
+message NACSignRequest {
+  string session = 1;
+  uint64 ctx = 3;
+  bytes to_sign = 2;
+}
+message NACSignReply {
+  bytes signature = 1;
+}
